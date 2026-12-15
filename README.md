@@ -1,57 +1,247 @@
-<div align="center">
-	<img src="https://lolisafe.moe/DJwzPbWD.png" />
-</div>
-<h1 align="center">Official Android app</h1>
+<app/src/main/java/com/jarvis/honorx6e/MainActivity.kt
 
-## Download
+package com.jarvis.honorx6e
 
-<a href="https://f-droid.org/app/me.echeung.moemoekyun.fdroid">
-  <img height="80" alt="Get it on F-Droid"
-       src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" />
-</a>
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.jarvis.honorx6e.core.security.PendingConfirmation
+import com.jarvis.honorx6e.screencapture.ScreenCaptureService
+import com.jarvis.honorx6e.ui.navigation.JarvisDestination
+import com.jarvis.honorx6e.ui.screens.AgendaScreen
+import com.jarvis.honorx6e.ui.screens.ConfiguracionScreen
+import com.jarvis.honorx6e.ui.screens.ConversacionScreen
+import com.jarvis.honorx6e.ui.screens.DispositivoScreen
+import com.jarvis.honorx6e.ui.screens.DispositivosInteligentesScreen
+import com.jarvis.honorx6e.ui.screens.DocumentosScreen
+import com.jarvis.honorx6e.ui.screens.EscuelaScreen
+import com.jarvis.honorx6e.ui.screens.InicioScreen
+import com.jarvis.honorx6e.ui.screens.MemoriaScreen
+import com.jarvis.honorx6e.ui.screens.ProyectosScreen
+import com.jarvis.honorx6e.ui.theme.JarvisColors
+import com.jarvis.honorx6e.ui.theme.JarvisTheme
+import com.jarvis.honorx6e.ui.viewmodel.JarvisViewModel
 
-<a href="https://github.com/LISTEN-moe/android-app/blob/main/README.md#obtainium">
-	<img height="80" alt="Get it on Obtainium"
-		 src="https://github.com/ImranR98/Obtainium/blob/main/assets/graphics/badge_obtainium.png" />
-</a>
+class MainActivity : ComponentActivity() {
+    @OptIn(ExperimentalMaterial3Api::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            JarvisTheme {
+                val vm: JarvisViewModel = viewModel()
+                val navController = rememberNavController()
+                val backStack by navController.currentBackStackEntryAsState()
+                val currentRoute = backStack?.destination?.route ?: JarvisDestination.INICIO.route
+                val connectionState by vm.connectionState.collectAsState()
+                val pendingConfirmation by vm.pendingConfirmation.collectAsState()
+                val statusBanner by vm.statusBanner.collectAsState()
+                val snackbarHostState = remember { SnackbarHostState() }
 
-### Obtainium
+                LaunchedEffect(statusBanner) {
+                    statusBanner?.let {
+                        snackbarHostState.showSnackbar(it)
+                        vm.dismissBanner()
+                    }
+                }
 
-**Getting updates directly from GitHub releases with [Obtainium](https://github.com/ImranR98/Obtainium/blob/main/README.md).**
+                var pendingWakeMode = remember { false }
+                val micPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) vm.voiceEngine.startListening(pendingWakeMode)
+                }
 
-In the "Add App" screen:
+                val triggerMic: (Boolean) -> Unit = { wake ->
+                    pendingWakeMode = wake
+                    val hasPerm = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasPerm) vm.voiceEngine.startListening(wake)
+                    else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
 
-1. Add the following URL: `https://github.com/LISTEN-moe/android-app`
-1. To receive updates for prereleases, enable "Include prereleases"
-1. Tap the "Add" button at the top beside the URL entered in the first step
-1. Install the app!
+                val screenCaptureLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) { res ->
+                    if (res.resultCode == Activity.RESULT_OK && res.data != null) {
+                        val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                            putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, res.resultCode)
+                            putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, res.data)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(serviceIntent)
+                        } else {
+                            startService(serviceIntent)
+                        }
+                    }
+                }
 
+                val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    uri?.let { vm.loadDocumentUri(it) }
+                }
 
-## About
+                val imgPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                    uri?.let { vm.loadDocumentUri(it) }
+                }
 
-A native Android app using things like [OkHttp](http://square.github.io/okhttp/), [Apollo](https://www.apollographql.com), and [Jetpack Compose UI](https://developer.android.com/jetpack/compose).
-Features things like [Android Auto](https://www.android.com/auto/) and [autofill](https://android-developers.googleblog.com/2017/11/getting-your-android-app-ready-for.html) support.
+                Scaffold(
+                    containerColor = JarvisColors.ObsidianBg,
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                val title = JarvisDestination.entries.firstOrNull { it.route == currentRoute }?.title ?: "JARVIS"
+                                Text(title, color = JarvisColors.CyanAccent)
+                            },
+                            actions = {
+                                TextButton(onClick = { navController.navigate(JarvisDestination.CONFIGURACION.route) }) {
+                                    Text("Config", color = JarvisColors.CyanSoft)
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = JarvisColors.DeepSurface)
+                        )
+                    },
+                    bottomBar = {
+                        NavigationBar(containerColor = JarvisColors.DeepSurface) {
+                            JarvisDestination.primaryTabs.forEach { dest ->
+                                NavigationBarItem(
+                                    selected = currentRoute == dest.route,
+                                    onClick = {
+                                        navController.navigate(dest.route) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    icon = {},
+                                    label = { Text(dest.title.take(10), fontSize = 11.sp, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                        NavHost(navController = navController, startDestination = JarvisDestination.INICIO.route) {
+                            composable(JarvisDestination.INICIO.route) {
+                                InicioScreen(
+                                    vm = vm,
+                                    connectionState = connectionState,
+                                    onNavigate = { navController.navigate(it.route) },
+                                    onRequestMicPermissionAndListen = { triggerMic(false) }
+                                )
+                            }
+                            composable(JarvisDestination.CONVERSACION.route) {
+                                ConversacionScreen(vm, connectionState, triggerMic)
+                            }
+                            composable(JarvisDestination.MEMORIA.route) { MemoriaScreen(vm) }
+                            composable(JarvisDestination.DISPOSITIVO.route) {
+                                DispositivoScreen(
+                                    vm = vm,
+                                    onRequestScreenCapture = {
+                                        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                        screenCaptureLauncher.launch(mpm.createScreenCaptureIntent())
+                                    },
+                                    onStopScreenCapture = {
+                                        val stop = Intent(this@MainActivity, ScreenCaptureService::class.java).apply {
+                                            action = ScreenCaptureService.ACTION_STOP_CAPTURE
+                                        }
+                                        startService(stop)
+                                    }
+                                )
+                            }
+                            composable(JarvisDestination.PROYECTOS.route) { ProyectosScreen(vm) }
+                            composable(JarvisDestination.AGENDA.route) { AgendaScreen(vm) }
+                            composable(JarvisDestination.ESCUELA.route) { EscuelaScreen(vm) }
+                            composable(JarvisDestination.DOCUMENTOS.route) {
+                                DocumentosScreen(
+                                    vm = vm,
+                                    onPickDocument = { docPicker.launch(arrayOf("text/*", "application/pdf")) },
+                                    onPickImage = { imgPicker.launch("image/*") }
+                                )
+                            }
+                            composable(JarvisDestination.DISPOSITIVOS_INTELIGENTES.route) {
+                                DispositivosInteligentesScreen(vm)
+                            }
+                            composable(JarvisDestination.CONFIGURACION.route) { ConfiguracionScreen(vm) }
+                        }
+                    }
 
+                    pendingConfirmation?.let { action ->
+                        val (title, body) = when (action) {
+                            is PendingConfirmation.SaveMemory ->
+                                "Autorizar guardado en memoria" to "¿Desea guardar '${action.title}' en la categoría ${action.category}?"
+                            is PendingConfirmation.DeleteMemory ->
+                                "Confirmar eliminación" to "¿Eliminar permanentemente el recuerdo '${action.title}'?"
+                            is PendingConfirmation.PrepareCall ->
+                                "Confirmar llamada" to "¿Abrir el marcador telefónico para '${action.phoneOrContact}'?"
+                            is PendingConfirmation.PrepareSms ->
+                                "Confirmar mensaje" to "¿Preparar mensaje para '${action.recipient}'?"
+                            is PendingConfirmation.OpenApp ->
+                                "Abrir aplicación" to "¿Desea abrir ${action.appLabel}?"
+                            is PendingConfirmation.WipeLocalData ->
+                                "Borrar datos locales" to "¿Eliminar permanentemente: ${action.scopeLabel}?"
+                        }
+                        AlertDialog(
+                            onDismissRequest = { vm.dismissPendingAction() },
+                            title = { Text(title) },
+                            text = { Text(body) },
+                            confirmButton = {
+                                Button(onClick = { vm.confirmPendingAction() }) { Text("Confirmar") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { vm.dismissPendingAction() }) { Text("Cancelar") }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
-## Developing
+Inicio
 
-[![CI](https://github.com/LISTEN-moe/android-app/actions/workflows/build.yml/badge.svg)](https://github.com/LISTEN-moe/android-app/actions/workflows/build.yml)
+Conversación
 
-### Prerequisites
+Memoria
 
-- [Android Studio](https://developer.android.com/studio/index.html)
+Agenda
 
-### Translations
-
-Translations are crowd-sourced through [CrowdIn](https://crwd.in/listenmoe-android-app) and managed by [@arkon](https://github.com/arkon/).
-
-### Release
-
-Tagged release builds are automatically uploaded to GitHub releases via a [workflow](https://github.com/LISTEN-moe/android-app/blob/main/.github/workflows/build.yml).
-
-F-Droid releases are also automated ([see F-Droid wiki](https://f-droid.org/wiki/page/me.echeung.moemoekyun.fdroid)).
-
-
-## License
-
-[MIT](https://github.com/LISTEN-moe/android-app/blob/main/LICENSE)
+Configuración
